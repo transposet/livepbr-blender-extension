@@ -1,0 +1,22 @@
+schema_version = "1.0.0"
+
+id = "livepbr_materials"
+version = "1.0.0"
+name = "LivePBR — CC0 4K PBR Library"
+tagline = "Browse and import 660+ CC0 PBR & OpenPBR materials"
+maintainer = "LivePBR <service@livepbr.com>"
+type = "add-on"
+
+website = "https://livepbr.com/blender-addon/"
+
+tags = ["Material", "Node", "3D View", "Import-Export"]
+
+blender_version_min = "4.2.0"
+
+license = [
+  "SPDX:GPL-3.0-or-later",
+]
+
+[permissions]
+network = "Fetch the LivePBR catalog, thumbnails, and CC0 texture ZIPs"
+files = "Cache downloaded CC0 PBR texture packs locally on disk"
