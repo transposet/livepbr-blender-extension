@@ -4,7 +4,7 @@
 
 Official open-source **Blender 4.2+ Extension** for [**LivePBR**](https://livepbr.com/?utm_source=github&utm_medium=readme&utm_campaign=blender_ext_v1) (by [Transpose](https://github.com/transposet)).
 
-Search, filter by category or dominant color, download, and auto-build **668+ CC0 1.0 Public Domain procedural PBR & OpenPBR materials** (backed by **131 live parametric `.sbsar` generators**) directly inside Blender's 3D Viewport and Shader Editor — **zero account, zero paywall, zero external pip dependencies**.
+Search, filter by category or dominant color, download, and auto-build **870+ CC0 1.0 Public Domain procedural PBR & OpenPBR materials** (backed by **171 live parametric `.sbsar` generators**) directly inside Blender's 3D Viewport and Shader Editor — **zero account, zero paywall, zero external pip dependencies**.
 
 - 🌐 **Website**: [English](https://livepbr.com/?utm_source=github&utm_medium=readme&utm_campaign=blender_ext_v1) · [简体中文](https://livepbr.com/zh/?utm_source=github&utm_medium=readme&utm_campaign=blender_ext_v1) · [日本語](https://livepbr.com/ja/?utm_source=github&utm_medium=readme&utm_campaign=blender_ext_v1) · [한국어](https://livepbr.com/ko/?utm_source=github&utm_medium=readme&utm_campaign=blender_ext_v1)
 - 📦 **Extension Page & Checksum**: [livepbr.com/blender-addon/](https://livepbr.com/blender-addon/?utm_source=github&utm_medium=readme&utm_campaign=blender_ext_v1)
@@ -26,8 +26,9 @@ Search, filter by category or dominant color, download, and auto-build **668+ CC
 
 ## Key Features
 
-- **In-Viewport Library Browser**: Open `View3D / Shader Editor → Sidebar (N) → LivePBR` to search by keyword and filter across **22 material categories**, **10 perceptual dominant color families**, and an **OpenPBR-only** toggle.
-- **Full Principled BSDF v4 & OpenPBR Node Builder**: Automatically wires calibrated sRGB / Non-Color image nodes and real-world UV scale (`physicalSizeMeters`).
+- **In-Viewport Library Browser**: Open `View3D / Shader Editor → Sidebar (N) → LivePBR` to search by keyword and filter across **22 material categories**, **12 perceptual dominant color families** (OKLab dual-color matching), and an **OpenPBR-only** toggle.
+- **Calibrated Principled BSDF v4 & OpenPBR Node Builder**: Automatically wires calibrated sRGB / Non-Color image nodes, real-world UV scale (`physicalSizeMeters`), per-material physical relief displacement height (`displacementMeters`), Cycles OpenPBR calibrated `IOR` (`1.0–2.5`), `Thin Film` (`250–900 nm`), `Subsurface Radius`, `SSS Thickness`, and companion utility maps (`Curvature`, `EdgeMask`, `ColorID`, `HairID`, `RootTip`, `Flow`).
+- **Auto-Updating Remote Repository & Offline Update Banner**: Subscribe directly via Blender 4.2+'s Remote Extension Repository (`https://livepbr.com/blender-extensions/index.json`) for native updates, plus a zero-extra-request version notice in the N-Panel & Preferences.
 - **One-Click Asset Browser Integration**: Mark imported materials as native Blender Assets (on demand or automatically via Preferences) complete with CC0 1.0 license metadata, tags, and preview thumbnails.
 - **Non-Blocking Async Downloads & Offline Cache**: Catalog sync, thumbnails, and 1K/2K ZIP extraction run in background threads with strict path-traversal protection; cached packs stay available offline.
 - **Direct 4K WebGPU Studio Handoff**: Click **4K WebGPU Studio** on any material to tweak parameters, seeds, colors, or tiling locally on your browser GPU and export 4K 16-bit Blender PNG packs or custom `.sbsar` archives.
@@ -41,16 +42,26 @@ Search, filter by category or dominant color, download, and auto-build **668+ CC
 | :--- | :--- | :--- |
 | `BaseColor` + `AO` | `sRGB` / `Non-Color` | `Mix Color (Multiply 0.45)` → Principled BSDF `Base Color` |
 | `NormalGL` (OpenGL Y-up) | `Non-Color` | `Normal Map (Tangent Space)` → Principled BSDF `Normal` |
-| `Height` (16-bit PNG) | `Non-Color` | `Displacement (Midlevel = 0.5)` → `Material Output` Displacement |
+| `Height` (16-bit PNG) | `Non-Color` | `Displacement (Midlevel = 0.5, calibrated physical relief height)` → `Material Output` Displacement |
 | `Roughness`, `Metallic`, `Opacity` | `Non-Color` | Principled BSDF `Roughness` / `Metallic` / `Alpha` |
 | `CoatWeight` / `Roughness` / `NormalGL` | `Non-Color` | Principled BSDF `Coat Weight`, `Coat Roughness` & `Coat Normal` |
 | `FuzzWeight` / `Roughness` / `Color` | `Non-Color` / `sRGB` | Principled BSDF `Sheen Weight`, `Sheen Roughness` & `Sheen Tint` |
-| `Anisotropy` / `Angle` / `SpecularIOR` | `Non-Color` | `Anisotropic`, `Anisotropic Rotation` & `Specular IOR Level` |
-| `Transmission` / `Subsurface` / `Emissive` / `ThinFilm` | Mixed | `Transmission Weight`, `Subsurface Weight`, `Emission` & `Thin Film` (Blender 4.3+) |
+| `Anisotropy` / `Angle` / `SpecularIOR` | `Non-Color` | `Anisotropic`, `Anisotropic Rotation` & calibrated physical `IOR` (`1.0–2.5`) |
+| `Transmission` / `Subsurface` / `Emissive` / `ThinFilm` | Mixed | `Transmission Weight`, `Subsurface Weight / Radius / Scale`, `Emission` & calibrated `Thin Film` (`250–900 nm`, Blender 4.3+) |
+| `Curvature`, `EdgeMask`, `ColorID`, `Thickness`, `HairID`, `RootTip`, `Flow` | `Non-Color` / `sRGB` | Companion utility nodes (`SSS Thickness` → `Subsurface Scale`; wear, hair-card & masking workflows) |
 
 ---
 
 ## Installation (Blender 4.2+)
+
+### Option A — Auto-Updating Remote Repository (Recommended)
+
+1. Open **Edit → Preferences → Get Extensions → Repositories → + → Add Remote Repository**.
+2. Enter URL: `https://livepbr.com/blender-extensions/index.json` (enable **Check for Updates on Startup**).
+3. Search for **LivePBR** in **Get Extensions** and click **Install**. Future updates appear natively inside Blender.
+4. Enable **Edit → Preferences → System → Network → Allow Online Access**, then press **`N`** in the 3D Viewport or Shader Editor → **LivePBR** → **Sync Catalog**.
+
+### Option B — Manual Install from Disk
 
 1. Download **`livepbr-blender-extension.zip`** from the [Latest Release](https://github.com/transposet/livepbr-blender-extension/releases/latest) (or [livepbr.com/blender-addon/](https://livepbr.com/blender-addon/?utm_source=github&utm_medium=readme&utm_campaign=blender_ext_v1)). Do **not** unzip it.
 2. **Drag and drop** the `.zip` directly onto your Blender 4.2+ window — or go to **Edit → Preferences → Get Extensions → ▾ → Install from Disk…** and select the archive.
@@ -86,7 +97,7 @@ Building an asset importer for **Godot 4**, **Unreal Engine 5**, **Unity**, or *
 https://livepbr.com/data/blender-catalog.json
 ```
 
-It exposes all 668+ CC0 materials with physical dimensions (`physicalSizeMeters`), perceptual dominant color families, channel lists, OpenPBR flags, and direct 1K/2K ZIP URLs.
+It exposes all 870+ CC0 materials with physical dimensions (`physicalSizeMeters`), calibrated relief heights (`displacementMeters`), perceptual dominant color families, channel lists, OpenPBR flags, and direct 1K/2K ZIP URLs.
 
 ---
 

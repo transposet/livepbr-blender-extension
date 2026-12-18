@@ -16,8 +16,25 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_CATALOG_URL = "https://livepbr.com/data/blender-catalog.json"
+DEFAULT_ADDON_PAGE_URL = "https://livepbr.com/blender-addon/"
 ALLOWED_DOWNLOAD_HOSTS = frozenset({"livepbr.com", "www.livepbr.com", "cdn.livepbr.com"})
-USER_AGENT = "LivePBR-Blender-Extension/1.0.0 (+https://livepbr.com/blender-addon/)"
+
+
+def get_installed_version() -> str:
+    """Read the extension version from blender_manifest.toml (single source of truth)."""
+    manifest_path = Path(__file__).resolve().parent / "blender_manifest.toml"
+    try:
+        raw = manifest_path.read_text(encoding="utf-8")
+        m = re.search(r'^version\s*=\s*"([^"]+)"', raw, re.MULTILINE)
+        if m:
+            return m.group(1).strip()
+    except OSError:
+        pass
+    return "1.1.0"
+
+
+EXTENSION_VERSION = get_installed_version()
+USER_AGENT = f"LivePBR-Blender-Extension/{EXTENSION_VERSION} (+{DEFAULT_ADDON_PAGE_URL})"
 
 CATALOG_CACHE_TTL_SEC = 86_400  # 24 hours
 MAX_ZIP_ENTRIES = 64
@@ -62,6 +79,18 @@ CHANNEL_SUFFIX_MAP: dict[str, str] = {
     "specularior": "specular_ior",
     "thinfilmweight": "thin_film_weight",
     "thinfilmthickness": "thin_film_thickness",
+    "curvature": "curvature",
+    "edgemask": "edge_mask",
+    "lineart": "edge_mask",
+    "thickness": "thickness",
+    "colorid": "material_id",
+    "materialid": "material_id",
+    "hairid": "hair_id",
+    "hair_id": "hair_id",
+    "roottip": "root_tip",
+    "root_tip": "root_tip",
+    "flow": "flow",
+    "flowmap": "flow",
 }
 
 VALID_IMAGE_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".exr", ".tif", ".tiff"})
@@ -77,6 +106,45 @@ def is_allowed_url(url: str, extra_hosts: frozenset[str] = frozenset()) -> bool:
         return False
     host = (parsed.hostname or "").lower()
     return host in ALLOWED_DOWNLOAD_HOSTS or host in extra_hosts
+
+
+def parse_semver(version: str) -> tuple[int, int, int]:
+    """Parse a semantic version string such as '1.1.0' into a comparable (major, minor, patch) tuple."""
+    clean = (version or "").strip().lstrip("vV")
+    m = re.match(r"^(\d+)(?:\.(\d+))?(?:\.(\d+))?", clean)
+    if not m:
+        return (0, 0, 0)
+    return (
+        int(m.group(1) or 0),
+        int(m.group(2) or 0),
+        int(m.group(3) or 0),
+    )
+
+
+def check_catalog_extension_update(
+    catalog: dict[str, Any] | None,
+    installed_version: str = EXTENSION_VERSION,
+) -> dict[str, str] | None:
+    """Check optional `extension` metadata inside blender-catalog.json for a newer release.
+
+    Strictly offline comparison on the already-fetched catalog payload (zero extra network requests).
+    """
+    if not isinstance(catalog, dict):
+        return None
+    ext = catalog.get("extension")
+    if not isinstance(ext, dict):
+        return None
+    latest_ver = str(ext.get("version") or "").strip()
+    if not latest_ver:
+        return None
+    if parse_semver(latest_ver) <= parse_semver(installed_version):
+        return None
+    raw_url = str(ext.get("downloadPageUrl") or DEFAULT_ADDON_PAGE_URL).strip()
+    page_url = raw_url if is_allowed_url(raw_url) else DEFAULT_ADDON_PAGE_URL
+    return {
+        "version": latest_ver,
+        "downloadPageUrl": page_url,
+    }
 
 
 def sanitize_slug(slug: str) -> str:
@@ -345,8 +413,11 @@ def filter_materials(
     for item in materials:
         if cat_clean != "all" and str(item.get("category", "")).lower() != cat_clean:
             continue
-        if col_clean != "all" and str(item.get("colorFamily", "")).lower() != col_clean:
-            continue
+        if col_clean != "all":
+            prim = str(item.get("colorFamily", "")).lower()
+            sec = str(item.get("secondaryColorFamily", "")).lower()
+            if prim != col_clean and sec != col_clean:
+                continue
         if openpbr_only and not bool(item.get("hasOpenPbr")):
             continue
         if tokens:
@@ -359,6 +430,7 @@ def filter_materials(
                     str(item.get("subCategory", "")),
                     str(item.get("style", "")),
                     str(item.get("colorFamily", "")),
+                    str(item.get("secondaryColorFamily", "")),
                     tags,
                 ]
             ).lower()

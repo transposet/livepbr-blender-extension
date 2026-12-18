@@ -1,9 +1,9 @@
 schema_version = "1.0.0"
 
 id = "livepbr_materials"
-version = "1.0.0"
+version = "1.1.0"
 name = "LivePBR — CC0 4K PBR Library"
-tagline = "Browse and import 660+ CC0 PBR & OpenPBR materials"
+tagline = "Browse and import 850+ CC0 PBR & OpenPBR materials"
 maintainer = "LivePBR <service@livepbr.com>"
 type = "add-on"
 

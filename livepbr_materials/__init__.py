@@ -47,6 +47,8 @@ class _RuntimeState:
         self.status_is_error = False
         self.previews: bpy.utils.previews.ImagePreviewCollection | None = None
         self.pending_thumbs: set[str] = set()
+        self.available_update_version = ""
+        self.available_update_url = catalog_client.DEFAULT_ADDON_PAGE_URL
 
 
 _STATE = _RuntimeState()
@@ -118,6 +120,8 @@ def _ingest_catalog_main_thread(catalog: dict[str, Any]) -> None:
         if cid:
             raw_cats.append((cid, cname, ccount))
 
+    update_info = catalog_client.check_catalog_extension_update(catalog)
+
     with _STATE.lock:
         _STATE.catalog = catalog
         _STATE.materials_by_slug = {
@@ -130,6 +134,12 @@ def _ingest_catalog_main_thread(catalog: dict[str, Any]) -> None:
         _STATE.busy_catalog = False
         _STATE.status_message = translations.tr("Loaded {count} CC0 PBR materials.", count=len(materials))
         _STATE.status_is_error = False
+        if update_info:
+            _STATE.available_update_version = update_info["version"]
+            _STATE.available_update_url = update_info["downloadPageUrl"]
+        else:
+            _STATE.available_update_version = ""
+            _STATE.available_update_url = catalog_client.DEFAULT_ADDON_PAGE_URL
 
     _rebuild_filtered_items(bpy.context)
     _redraw_all_panels()
@@ -344,7 +354,13 @@ class LivePBRPreferences(bpy.types.AddonPreferences):
         name="Multiply AO into Base Color",
         default=True,
         translation_context=I18N_CTX,
-        description="Blend Ambient Occlusion into Base Color via Mix Multiply (0.45)",
+        description="Blend Ambient Occlusion into Base Color via Mix Multiply (0.45); disable for physically strict Cycles path tracing",
+    )
+    use_physical_displacement: BoolProperty(
+        name="Auto-Calibrate Displacement Height",
+        default=True,
+        translation_context=I18N_CTX,
+        description="Use each material's calibrated physical relief height (meters) instead of a fixed fallback Displacement Scale",
     )
     displacement_scale: FloatProperty(
         name="Displacement Scale",
@@ -353,7 +369,7 @@ class LivePBRPreferences(bpy.types.AddonPreferences):
         max=2.0,
         soft_max=0.25,
         translation_context=I18N_CTX,
-        description="Default scale for the 16-bit Height Displacement node",
+        description="Fallback scale for the 16-bit Height Displacement node when Auto-Calibrate Displacement Height is disabled",
     )
     use_physical_uv_scale: BoolProperty(
         name="Apply Real-World Physical UV Scale",
@@ -367,13 +383,43 @@ class LivePBRPreferences(bpy.types.AddonPreferences):
         translation_context=I18N_CTX,
         description="Automatically mark downloaded materials for Blender's Asset Browser",
     )
+    dismissed_update_version: StringProperty(
+        name="Dismissed Update Version",
+        default="",
+        options={"HIDDEN"},
+        translation_context=I18N_CTX,
+        description="Remembers an extension update version banner dismissed by the user",
+    )
 
     def draw(self, context: bpy.types.Context) -> None:
         layout = self.layout
+        ver_row = layout.row(align=True)
+        ver_row.label(
+            text=translations.tr(
+                "Installed Version: v{version}",
+                version=catalog_client.EXTENSION_VERSION,
+            ),
+            icon="INFO",
+            translate=False,
+        )
+        with _STATE.lock:
+            update_ver = _STATE.available_update_version
+        if update_ver:
+            ver_row.operator(
+                "livepbr.open_extension_update",
+                text=translations.tr(
+                    "Update v{latest} available (current v{current})",
+                    latest=update_ver,
+                    current=catalog_client.EXTENSION_VERSION,
+                ),
+                icon="URL",
+                translate=False,
+            )
         layout.prop(self, "cache_directory")
         layout.prop(self, "default_resolution")
         col = layout.column(align=True)
         col.prop(self, "use_ao_multiply")
+        col.prop(self, "use_physical_displacement")
         col.prop(self, "displacement_scale")
         col.prop(self, "use_physical_uv_scale")
         col.prop(self, "auto_mark_asset")
@@ -384,7 +430,7 @@ class LivePBRPreferences(bpy.types.AddonPreferences):
 class LivePBRSceneSettings(bpy.types.PropertyGroup):
     search_query: StringProperty(
         name="Search",
-        description="Search 660+ CC0 PBR textures by name, tag, style, or finish",
+        description="Search 850+ CC0 PBR textures by name, tag, style, or finish",
         default="",
         translation_context=I18N_CTX,
         options={"TEXTEDIT_UPDATE"},
@@ -528,6 +574,7 @@ class LIVEPBR_OT_import_material(bpy.types.Operator):
         resolution = props.resolution
         allow_online = _is_online_allowed()
         use_ao = prefs.use_ao_multiply if prefs else True
+        use_phys_disp = prefs.use_physical_displacement if prefs else True
         disp_scale = prefs.displacement_scale if prefs else 0.04
         use_phys = prefs.use_physical_uv_scale if prefs else False
         mark_asset = bool(self.force_mark_asset or props.mark_as_asset or (prefs and prefs.auto_mark_asset))
@@ -565,6 +612,7 @@ class LIVEPBR_OT_import_material(bpy.types.Operator):
                             use_physical_uv_scale=use_phys,
                             mark_as_asset=mark_asset,
                             thumb_path=thumb_path,
+                            use_physical_displacement=use_phys_disp,
                         )
                         assigned = 0
                         if apply_sel:
@@ -667,14 +715,46 @@ class LIVEPBR_OT_open_cache_dir(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class LIVEPBR_OT_open_extension_update(bpy.types.Operator):
+    bl_idname = "livepbr.open_extension_update"
+    bl_label = "Get Update on LivePBR.com"
+    bl_description = "Open the LivePBR Blender extension page to review and download the latest version"
+
+    def execute(self, context: bpy.types.Context) -> set[str]:
+        with _STATE.lock:
+            url = _STATE.available_update_url or catalog_client.DEFAULT_ADDON_PAGE_URL
+        if not catalog_client.is_allowed_url(url):
+            url = catalog_client.DEFAULT_ADDON_PAGE_URL
+        webbrowser.open(url)
+        return {"FINISHED"}
+
+
+class LIVEPBR_OT_dismiss_extension_update(bpy.types.Operator):
+    bl_idname = "livepbr.dismiss_extension_update"
+    bl_label = "Dismiss Update Notice"
+    bl_description = "Hide this extension update notice until a newer version is released"
+
+    def execute(self, context: bpy.types.Context) -> set[str]:
+        with _STATE.lock:
+            update_ver = _STATE.available_update_version
+        prefs = _get_prefs(context)
+        if prefs is not None and update_ver:
+            prefs.dismissed_update_version = update_ver
+        _redraw_all_panels()
+        return {"FINISHED"}
+
+
 def _draw_livepbr_panel(layout: bpy.types.UILayout, context: bpy.types.Context) -> None:
     props = context.scene.livepbr
+    prefs = _get_prefs(context)
+    dismissed_ver = prefs.dismissed_update_version if prefs is not None else ""
     with _STATE.lock:
         busy_catalog = _STATE.busy_catalog
         busy_import = _STATE.busy_import_slug
         status_msg = _STATE.status_message
         status_err = _STATE.status_is_error
         total_loaded = len(_STATE.materials_by_slug)
+        update_ver = _STATE.available_update_version
 
     # Header controls
     top = layout.row(align=True)
@@ -700,6 +780,26 @@ def _draw_livepbr_panel(layout: bpy.types.UILayout, context: bpy.types.Context) 
         warn = layout.box()
         warn.label(text="Blender Online Access is disabled.", icon="INFO", text_ctxt=I18N_CTX)
         warn.label(text="Enable: Preferences -> System -> Network.", text_ctxt=I18N_CTX)
+
+    if update_ver and update_ver != dismissed_ver:
+        upd_box = layout.box()
+        upd_row = upd_box.row(align=True)
+        upd_row.label(
+            text=translations.tr(
+                "Update v{latest} available (current v{current})",
+                latest=update_ver,
+                current=catalog_client.EXTENSION_VERSION,
+            ),
+            icon="INFO",
+            translate=False,
+        )
+        upd_row.operator("livepbr.dismiss_extension_update", text="", icon="X")
+        upd_box.operator(
+            "livepbr.open_extension_update",
+            text="Get Update on LivePBR.com",
+            icon="URL",
+            text_ctxt=I18N_CTX,
+        )
 
     # Search & Filter Controls
     filter_box = layout.box()
@@ -792,11 +892,14 @@ def _draw_livepbr_panel(layout: bpy.types.UILayout, context: bpy.types.Context) 
         web_row.operator("livepbr.open_in_studio", text="4K WebGPU Studio", icon="URL", text_ctxt=I18N_CTX)
         web_row.operator("livepbr.open_material_page", text="Web Page", icon="WORLD", text_ctxt=I18N_CTX)
 
-    # Status Bar
-    display_status = status_msg or translations.tr("Click Sync Catalog to load 660+ CC0 PBR materials.")
+    # Status Bar & Installed Version
+    display_status = status_msg or translations.tr("Click Sync Catalog to load 850+ CC0 PBR materials.")
     if display_status:
         st_box = layout.box()
         st_box.label(text=display_status, icon="ERROR" if status_err else "INFO", translate=False)
+    ver_footer = layout.row()
+    ver_footer.alignment = "RIGHT"
+    ver_footer.label(text=f"LivePBR v{catalog_client.EXTENSION_VERSION}", translate=False)
 
 
 class VIEW3D_PT_livepbr_main(bpy.types.Panel):
@@ -852,6 +955,8 @@ CLASSES = (
     LIVEPBR_OT_open_in_studio,
     LIVEPBR_OT_open_material_page,
     LIVEPBR_OT_open_cache_dir,
+    LIVEPBR_OT_open_extension_update,
+    LIVEPBR_OT_dismiss_extension_update,
     VIEW3D_PT_livepbr_main,
     NODE_PT_livepbr_shader,
 )
